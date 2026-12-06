@@ -23,12 +23,11 @@ export interface AuthResponse {
 }
 
 export interface SubmitComplaintRequest {
-  categoryId: string;
+  categoryCode: string;
   zone: string;
   ward: string;
   title: string;
   description: string;
-  attachmentName?: string | null;
 }
 
 export interface UpdateStatusRequest {
@@ -42,8 +41,12 @@ export interface AcceptResolutionRequest {
 }
 
 export interface AnalyticsSummary {
-  kpis: { label: string; value: string; sub: string }[];
-  zoneBreakdown: { zone: string; total: number; closedPct: string }[];
+  totalComplaints: number;
+  resolvedComplaints: number;
+  withinSlaCount: number;
+  escalatedCount: number;
+  avgSatisfaction: number;
+  byDepartment: { department: string; total: number; closed: number }[];
 }
 
 export interface MlSuggestionResponse {

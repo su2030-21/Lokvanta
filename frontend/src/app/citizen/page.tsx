@@ -1,21 +1,56 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { MOCK_COMPLAINTS, type Complaint } from "@/lib/mock-data";
+import { getMyComplaints, acceptResolution, reopenComplaint, ApiClientError } from "@/lib/api";
+import type { ComplaintItem } from "@/lib/types";
 import { StatusBadge, LoadingSkeleton, EmptyState, ErrorAlert } from "@/components/state-views";
 
 export default function CitizenPage() {
-  const [items, setItems] = useState<Complaint[]>(MOCK_COMPLAINTS);
-  const [viewState, setViewState] = useState<"loaded" | "loading" | "empty" | "error">("loaded");
+  const [items, setItems] = useState<ComplaintItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [ratingTarget, setRatingTarget] = useState<string | null>(null);
   const [rating, setRating] = useState(5);
 
-  function acceptFix(refId: string) {
-    setItems((prev) =>
-      prev.map((c) => (c.referenceId === refId ? { ...c, status: "RESOLVED", rating } : c))
-    );
-    setRatingTarget(null);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await getMyComplaints();
+      setItems(data);
+    } catch (err) {
+      if (err instanceof ApiClientError && (err.status === 401 || err.status === 403)) {
+        setError("Please sign in on /login to view your complaints.");
+      } else {
+        setError(err instanceof ApiClientError ? err.message : "Failed to load complaints.");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function handleAccept(refId: string) {
+    try {
+      await acceptResolution(refId, { rating });
+      setRatingTarget(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Could not accept resolution.");
+    }
+  }
+
+  async function handleReopen(refId: string) {
+    try {
+      await reopenComplaint(refId, "Issue persists after officer proposal.");
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiClientError ? err.message : "Could not reopen complaint.");
+    }
   }
 
   return (
@@ -23,7 +58,7 @@ export default function CitizenPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-[#0F4C4C]">My Complaints</h1>
-          <p className="text-sm text-[#4B5563]">Citizen dashboard — reply to clarifications and verify fixes.</p>
+          <p className="text-sm text-[#4B5563]">Live Citizen Dashboard — connected to REST API.</p>
         </div>
         <Link
           href="/submit"
@@ -33,28 +68,9 @@ export default function CitizenPage() {
         </Link>
       </div>
 
-      {/* State Preview Bar */}
-      <div className="flex flex-wrap items-center gap-2 text-xs text-[#4B5563]">
-        <span>Preview UI State:</span>
-        {(["loaded", "loading", "empty", "error"] as const).map((s) => (
-          <button
-            key={s}
-            type="button"
-            onClick={() => setViewState(s)}
-            className={`px-2.5 py-1 rounded border ${
-              viewState === s ? "bg-[#0F4C4C] text-white border-[#0F4C4C]" : "bg-white border-[#E5E7EB]"
-            }`}
-          >
-            {s}
-          </button>
-        ))}
-      </div>
-
-      {viewState === "loading" && <LoadingSkeleton rows={3} />}
-      {viewState === "error" && (
-        <ErrorAlert message="Failed to load your complaints (mock error state)." onRetry={() => setViewState("loaded")} />
-      )}
-      {viewState === "empty" && (
+      {loading && <LoadingSkeleton rows={3} />}
+      {!loading && error && <ErrorAlert message={error} onRetry={() => void load()} />}
+      {!loading && !error && items.length === 0 && (
         <EmptyState
           title="You have not filed any complaints yet"
           description="Submit your first civic grievance to track its SLA and named officer."
@@ -63,7 +79,7 @@ export default function CitizenPage() {
         />
       )}
 
-      {viewState === "loaded" && (
+      {!loading && !error && items.length > 0 && (
         <div className="space-y-3">
           {items.map((c) => (
             <div key={c.referenceId} className="bg-white border border-[#E5E7EB] p-5 rounded space-y-3">
@@ -88,11 +104,7 @@ export default function CitizenPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() =>
-                      setItems((prev) =>
-                        prev.map((x) => (x.referenceId === c.referenceId ? { ...x, status: "REOPENED" } : x))
-                      )
-                    }
+                    onClick={() => void handleReopen(c.referenceId)}
                     className="px-4 py-2 text-xs font-semibold text-[#A8481F] border border-[#E5E7EB] rounded min-h-[40px]"
                   >
                     Not Fixed (Reopen)
@@ -107,7 +119,6 @@ export default function CitizenPage() {
         </div>
       )}
 
-      {/* Rating Modal */}
       {ratingTarget && (
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center p-4 z-50">
           <div className="bg-white border border-[#E5E7EB] p-6 rounded max-w-sm w-full space-y-4">
@@ -132,7 +143,7 @@ export default function CitizenPage() {
               </button>
               <button
                 type="button"
-                onClick={() => acceptFix(ratingTarget)}
+                onClick={() => void handleAccept(ratingTarget)}
                 className="px-4 py-2 text-sm font-semibold text-white bg-[#0F4C4C] rounded min-h-[44px]"
               >
                 Confirm Closure
