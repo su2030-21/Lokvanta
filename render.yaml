@@ -13,28 +13,26 @@ services:
         value: "true"
       - key: PORT
         value: "8080"
-      # Existing free Postgres (Render allows one per account): copy its host, port, name, user and password into these.
+      - key: DB_POOL_SIZE
+        value: "5"
+      # External Supabase PostgreSQL (Supavisor Session Mode Pooler on port 5432 for IPv4 + Flyway compatibility)
       - key: DB_HOST
         sync: false
       - key: DB_PORT
-        sync: false
+        value: "5432"
       - key: DB_NAME
-        sync: false
+        value: postgres
       - key: DB_USER
         sync: false
       - key: DB_PASSWORD
         sync: false
+      - key: FLYWAY_USER
+        sync: false
+      - key: FLYWAY_PASSWORD
+        sync: false
       - key: CORS_ALLOWED_ORIGINS
-        sync: false
-      # Must be the SAME value (>= 16 chars) as INTERNAL_ML_KEY on the ML service, or suggestions silently return empty.
-      - key: INTERNAL_ML_KEY
-        sync: false
-      - key: ML_SERVICE_URL
-        sync: false
-      # Resend API key + verified sender; emailed links point at PUBLIC_URL (the frontend).
-      - key: MAIL_API_KEY
-        sync: false
-      - key: MAIL_FROM
-        sync: false
+        value: https://lokvanta-five.vercel.app
       - key: PUBLIC_URL
-        sync: false
+        value: https://lokvanta-five.vercel.app
+      - key: INTERNAL_ML_KEY
+        generateValue: true
