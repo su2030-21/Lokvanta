@@ -1,0 +1,143 @@
+{
+  "modelVersion": "d50a381c5ade",
+  "modelSha256": "d50a381c5adea821f81107ad69997b6f74916946336704d0b84a7da47400aba4",
+  "trainedAt": "2026-12-07T09:36:49.129499+00:00",
+  "gitSha": "4c7c5fddd93fbd45109d06a76f6bb1257705db56",
+  "seed": 42,
+  "dataSha256": "4248ccf24dbde56ebb360d0111b94476b3f186dd1f6c5feec298e5fff1c36e37",
+  "goldSha256": "ccd40b140997b64f53d38544549e34ba7b0872110d85012b6081d3c7be8fc339",
+  "splits": {
+    "fitUniqueTexts": 83,
+    "rows2025": 321436,
+    "rows2026": 235638
+  },
+  "sklearn": "1.9.1",
+  "pandas": "3.1.1",
+  "joblib": "1.6.0",
+  "gold": {
+    "rows": 90,
+    "macroF1": 0.1381,
+    "ece": 0.1683,
+    "brier": 0.5374,
+    "perClass": {
+      "E-Khata / Khata Services": {
+        "precision": 1.0,
+        "recall": 0.1
+      },
+      "Electrical": {
+        "precision": 1.0,
+        "recall": 0.1
+      },
+      "Forest & Fallen Trees": {
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      "Health Dept & Sanitation": {
+        "precision": 0.0,
+        "recall": 0.0
+      },
+      "Other": {
+        "precision": 0.233,
+        "recall": 1.0
+      },
+      "Road Maintenance (Engg)": {
+        "precision": 1.0,
+        "recall": 0.1
+      },
+      "Solid Waste (Garbage) Related": {
+        "precision": 1.0,
+        "recall": 0.1
+      },
+      "Veterinary & Animal Control": {
+        "precision": 0.0,
+        "recall": 0.0
+      }
+    },
+    "minConfidence": 0.7,
+    "minMargin": 0.15,
+    "curve": [
+      {
+        "minConfidence": 0.3,
+        "precision": 0.706,
+        "coverage": 0.567
+      },
+      {
+        "minConfidence": 0.35,
+        "precision": 0.706,
+        "coverage": 0.567
+      },
+      {
+        "minConfidence": 0.4,
+        "precision": 0.714,
+        "coverage": 0.544
+      },
+      {
+        "minConfidence": 0.45,
+        "precision": 0.75,
+        "coverage": 0.489
+      },
+      {
+        "minConfidence": 0.5,
+        "precision": 0.757,
+        "coverage": 0.411
+      },
+      {
+        "minConfidence": 0.55,
+        "precision": 0.812,
+        "coverage": 0.356
+      },
+      {
+        "minConfidence": 0.6,
+        "precision": 0.84,
+        "coverage": 0.278
+      },
+      {
+        "minConfidence": 0.65,
+        "precision": 0.786,
+        "coverage": 0.156
+      },
+      {
+        "minConfidence": 0.7,
+        "precision": 1.0,
+        "coverage": 0.044
+      },
+      {
+        "minConfidence": 0.75,
+        "precision": 0.0,
+        "coverage": 0.0
+      },
+      {
+        "minConfidence": 0.8,
+        "precision": 0.0,
+        "coverage": 0.0
+      },
+      {
+        "minConfidence": 0.85,
+        "precision": 0.0,
+        "coverage": 0.0
+      },
+      {
+        "minConfidence": 0.9,
+        "precision": 0.0,
+        "coverage": 0.0
+      },
+      {
+        "minConfidence": 0.95,
+        "precision": 0.0,
+        "coverage": 0.0
+      }
+    ]
+  },
+  "gatesPassed": false,
+  "gateFailures": [
+    "gold set has 90 rows, need >= 300",
+    "gold macro-F1 0.138 < 0.7",
+    "recall for 'E-Khata / Khata Services' is 0.10 < 0.5",
+    "recall for 'Electrical' is 0.10 < 0.5",
+    "recall for 'Forest & Fallen Trees' is 0.00 < 0.5",
+    "recall for 'Health Dept & Sanitation' is 0.00 < 0.5",
+    "recall for 'Road Maintenance (Engg)' is 0.10 < 0.5",
+    "recall for 'Solid Waste (Garbage) Related' is 0.10 < 0.5",
+    "recall for 'Veterinary & Animal Control' is 0.00 < 0.5"
+  ]
+}

@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
-import { UploadCloud, CheckCircle2 } from "lucide-react";
-import { BBMP_CATEGORIES, BBMP_ZONES } from "@/lib/mock-data";
-import { submitComplaint, ApiClientError } from "@/lib/api";
+import { CheckCircle2 } from "lucide-react";
+import { BBMP_CATEGORIES, BBMP_ZONES } from "@/lib/reference";
+import { submitComplaint, predictDepartment, ApiClientError } from "@/lib/api";
 import { ErrorAlert } from "@/components/state-views";
 
 export default function SubmitPage() {
@@ -14,12 +14,33 @@ export default function SubmitPage() {
   const [description, setDescription] = useState("");
   const [zone, setZone] = useState(BBMP_ZONES[0]);
   const [ward, setWard] = useState("");
-  const [fileName, setFileName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [suggestion, setSuggestion] = useState<{ id: string; name: string } | null>(null);
+  const suggestSeq = useRef(0);
   const [submittedId, setSubmittedId] = useState<string | null>(null);
 
   const selectedCat = BBMP_CATEGORIES.find((c) => c.id === categoryCode) ?? BBMP_CATEGORIES[0];
+
+  // Best-effort hint. It never changes the selected category by itself, and a response for older text is dropped.
+  async function suggestCategory() {
+    const text = `${title} ${description}`.trim();
+    if (description.trim().length < 10) return;
+    const seq = ++suggestSeq.current;
+    try {
+      const s = await predictDepartment(text);
+      if (seq !== suggestSeq.current) return;
+      const match = BBMP_CATEGORIES.find((c) => c.id === s.categoryCode);
+      setSuggestion(match && match.id !== categoryCode ? { id: match.id, name: match.name } : null);
+    } catch {
+      /* suggestion is optional */
+    }
+  }
+
+  function invalidateSuggestion() {
+    suggestSeq.current++;
+    setSuggestion(null);
+  }
 
   function nextStep() {
     setError(null);
@@ -61,7 +82,7 @@ export default function SubmitPage() {
   if (submittedId) {
     return (
       <div className="max-w-xl mx-auto bg-white border border-[#E5E7EB] p-6 rounded space-y-4">
-        <CheckCircle2 className="w-8 h-8 text-[#0F4C4C]" />
+        <CheckCircle2 aria-hidden="true" className="w-8 h-8 text-[#0F4C4C]" />
         <h1 className="text-2xl font-bold text-[#0F4C4C]">Complaint Registered</h1>
         <p className="text-sm text-[#4B5563]">
           Your reference ID is <span className="font-mono-code font-bold text-[#111827]">{submittedId}</span>.
@@ -88,13 +109,14 @@ export default function SubmitPage() {
     <div className="max-w-2xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-[#0F4C4C]">File a Complaint</h1>
-        <p className="text-sm text-[#4B5563] mt-1">Step {step} of 4 — Connected to REST API</p>
+        <p className="text-sm text-[#4B5563] mt-1">Step {step} of 4</p>
       </div>
 
-      <div className="grid grid-cols-4 gap-2 text-xs font-semibold">
-        {["1. What happened", "2. Where", "3. Evidence", "4. Review"].map((label, idx) => (
-          <div
+      <ol className="grid grid-cols-4 gap-2 text-xs font-semibold">
+        {["1. What happened", "2. Where", "3. Attachments", "4. Review"].map((label, idx) => (
+          <li
             key={label}
+            aria-current={step === idx + 1 ? "step" : undefined}
             className={`py-2 px-2 text-center border rounded ${
               step === idx + 1
                 ? "bg-[#0F4C4C] text-white border-[#0F4C4C]"
@@ -104,9 +126,9 @@ export default function SubmitPage() {
             }`}
           >
             {label}
-          </div>
+          </li>
         ))}
-      </div>
+      </ol>
 
       {error && <ErrorAlert message={error} />}
 
@@ -118,13 +140,25 @@ export default function SubmitPage() {
               <select
                 id="cat"
                 value={categoryCode}
-                onChange={(e) => setCategoryCode(e.target.value)}
+                onChange={(e) => { setCategoryCode(e.target.value); invalidateSuggestion(); }}
                 className="w-full px-3 py-2.5 border border-[#E5E7EB] rounded text-sm min-h-[44px] bg-white"
               >
                 {BBMP_CATEGORIES.map((c) => (
                   <option key={c.id} value={c.id}>{c.name} ({c.dept})</option>
                 ))}
               </select>
+              {suggestion && (
+                <p className="mt-2 text-sm text-[#4B5563]" role="status">
+                  Suggested: <span className="font-semibold">{suggestion.name}</span>{" "}
+                  <button
+                    type="button"
+                    onClick={() => { setCategoryCode(suggestion.id); setSuggestion(null); }}
+                    className="ml-1 px-3 py-1.5 text-xs font-semibold text-[#0F4C4C] border border-[#0F4C4C] rounded min-h-[44px]"
+                  >
+                    Apply
+                  </button>
+                </p>
+              )}
             </div>
             <div>
               <label htmlFor="title" className="block text-sm font-medium mb-1">Short Title</label>
@@ -132,7 +166,7 @@ export default function SubmitPage() {
                 id="title"
                 type="text"
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => { setTitle(e.target.value); invalidateSuggestion(); }}
                 placeholder="e.g., Streetlight outage near Indiranagar 100ft Road"
                 className="w-full px-3 py-2.5 border border-[#E5E7EB] rounded text-sm min-h-[44px]"
               />
@@ -143,7 +177,8 @@ export default function SubmitPage() {
                 id="desc"
                 rows={4}
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onBlur={() => void suggestCategory()}
+                onChange={(e) => { setDescription(e.target.value); invalidateSuggestion(); }}
                 placeholder="Describe the issue and exact landmark..."
                 className="w-full px-3 py-2.5 border border-[#E5E7EB] rounded text-sm"
               />
@@ -181,16 +216,8 @@ export default function SubmitPage() {
         )}
 
         {step === 3 && (
-          <div className="border-2 border-dashed border-[#E5E7EB] p-6 rounded text-center space-y-2">
-            <UploadCloud className="w-8 h-8 text-[#0F4C4C] mx-auto" />
-            <p className="text-sm font-medium text-[#111827]">Optional supporting photo or PDF (max 5 MB)</p>
-            <input
-              type="file"
-              accept=".jpg,.jpeg,.png,.webp,.pdf"
-              onChange={(e) => setFileName(e.target.files?.[0]?.name ?? null)}
-              className="text-xs mx-auto block pt-2"
-            />
-            {fileName && <p className="text-xs text-[#0F4C4C] font-mono-code">Selected: {fileName}</p>}
+          <div className="border border-[#E5E7EB] bg-[#FAF9F6] p-6 rounded text-center">
+            <p className="text-sm text-[#4B5563]">Photo and document attachments are not available yet. Describe the problem in words for now.</p>
           </div>
         )}
 
@@ -199,7 +226,6 @@ export default function SubmitPage() {
             <div className="py-2 flex justify-between gap-4"><dt className="text-[#4B5563]">Category</dt><dd className="font-semibold">{selectedCat.name}</dd></div>
             <div className="py-2 flex justify-between gap-4"><dt className="text-[#4B5563]">Title</dt><dd className="font-semibold">{title}</dd></div>
             <div className="py-2 flex justify-between gap-4"><dt className="text-[#4B5563]">Zone / Ward</dt><dd className="font-semibold">{zone} · {ward}</dd></div>
-            <div className="py-2 flex justify-between gap-4"><dt className="text-[#4B5563]">Attachment</dt><dd className="font-mono-code">{fileName ?? "None"}</dd></div>
           </dl>
         )}
 

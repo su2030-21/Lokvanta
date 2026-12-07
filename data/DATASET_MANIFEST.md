@@ -2,7 +2,7 @@
 
 > **Location**: `data/raw/`  
 > **Collection Date**: 2026-11-28  
-> **Compliance**: PII (`Staff Name`) stripped from `bbmp_grievances_sample.csv`; live APIs fetched cleanly without auth/CAPTCHA bypass.
+> **Compliance**: Staff names stripped from `bbmp_grievances_sample.csv` (`Staff Designation` reduced to role only, e.g. JE/AE; numbers/emails redacted in Staff Remarks); other raw files are gitignored, regenerate with `ml/collect_datasets.py`; live APIs fetched cleanly without auth/CAPTCHA bypass.
 
 | File | Source | Type | Rows | Usage in Lokvanta |
 |---|---|---|---|---|

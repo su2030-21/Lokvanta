@@ -17,6 +17,12 @@ public class GlobalExceptionHandler {
             .body(Map.of("message", ex.getReason() == null ? "Request error" : ex.getReason()));
     }
 
+    /** Any unique-constraint race that a controller did not catch itself becomes a clean 409, not a 500. */
+    @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
+    public ResponseEntity<Map<String, String>> handleDuplicate(org.springframework.dao.DuplicateKeyException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("message", "That record already exists"));
+    }
+
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ResponseEntity<Map<String, String>> handleValidation(MethodArgumentNotValidException ex) {
         String msg = ex.getBindingResult().getFieldErrors().stream()

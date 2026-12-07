@@ -1,6 +1,7 @@
 import { MOCK_ANALYTICS, MOCK_COMPLAINTS, type ComplaintStatus } from "./mock-data";
 import type {
   AcceptResolutionRequest,
+  ActionResult,
   AnalyticsSummary,
   AuthResponse,
   ComplaintItem,
@@ -12,7 +13,7 @@ import type {
 } from "./types";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
-const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "true";
+const USE_MOCK = process.env.NODE_ENV !== "production" && process.env.NEXT_PUBLIC_USE_MOCK === "true";
 
 export class ApiClientError extends Error {
   status: number;
@@ -26,45 +27,66 @@ export class ApiClientError extends Error {
   }
 }
 
-function getXsrfToken(): string | null {
-  if (typeof document === "undefined") return null;
-  const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : null;
+// The CSRF token lives in the server session: fetch once, reuse, refresh on 403 or after login/logout (new session).
+let csrfToken: string | null = null;
+
+async function getCsrfToken(force = false): Promise<string> {
+  if (csrfToken && !force) return csrfToken;
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}/api/v1/auth/csrf`, { credentials: "include" });
+  } catch {
+    throw new ApiClientError("Cannot reach the server. Check your connection and try again.", 0);
+  }
+  const body = res.ok ? ((await res.json()) as { token?: string }) : null;
+  if (!body?.token) {
+    throw new ApiClientError("Could not start a secure session. Please refresh the page and try again.", res.status);
+  }
+  csrfToken = body.token;
+  return csrfToken;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+interface RequestOptions {
+  /** Redirect to /login on 401. Turn off for optional background calls (e.g. ML suggestion). Default true. */
+  redirectOn401?: boolean;
+}
+
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  opts: RequestOptions = {},
+  retried = false
+): Promise<T> {
   if (!API_BASE_URL) {
-    throw new ApiClientError(
-      "NEXT_PUBLIC_API_BASE_URL is not configured in frontend/.env.local.",
-      500
-    );
+    throw new ApiClientError("The service is not configured. Please try again later.", 500);
   }
 
   const method = (init?.method ?? "GET").toUpperCase();
-  let xsrf = method !== "GET" && method !== "HEAD" ? getXsrfToken() : null;
-  if (method !== "GET" && method !== "HEAD" && typeof window !== "undefined") {
-    try {
-      const csrfRes = await fetch(`${API_BASE_URL}/api/v1/auth/csrf`, { credentials: "include" });
-      if (csrfRes.ok) {
-        const csrfBody = (await csrfRes.json()) as { token?: string };
-        xsrf = csrfBody.token ?? getXsrfToken();
-      }
-    } catch {
-      // fall back to cookie
-    }
+  const mutating = method !== "GET" && method !== "HEAD";
+  const xsrf = mutating ? await getCsrfToken(retried) : null;
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        ...(xsrf ? { "X-XSRF-TOKEN": xsrf } : {}),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new ApiClientError("Cannot reach the server. Check your connection and try again.", 0);
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(xsrf ? { "X-XSRF-TOKEN": xsrf } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
+  // A stale CSRF token (new session after login, or expired) looks like a 403: refresh it and retry once.
+  if (res.status === 403 && mutating && !retried) {
+    return request<T>(path, init, opts, true);
+  }
 
   if (!res.ok) {
+    const retryAfter = res.headers.get("Retry-After") ?? undefined;
     let message = `Request failed (${res.status})`;
     try {
       const body = (await res.json()) as { message?: string };
@@ -72,10 +94,41 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // keep default message
     }
-    throw new ApiClientError(message, res.status, res.headers.get("Retry-After") ?? undefined);
+    if (res.status === 403) message = "You are not permitted to do that.";
+    if (res.status === 429 && retryAfter) message = `Too many requests. Please try again in ${retryAfter} seconds.`;
+    if (
+      res.status === 401 &&
+      opts.redirectOn401 !== false &&
+      !path.startsWith("/api/v1/auth/login") &&
+      typeof window !== "undefined" &&
+      !window.location.pathname.startsWith("/login")
+    ) {
+      window.location.assign("/login?expired=1");
+    }
+    throw new ApiClientError(message, res.status, retryAfter);
   }
 
+  if (path.startsWith("/api/v1/auth/login") || path.startsWith("/api/v1/auth/logout")) csrfToken = null;
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
+}
+
+const STATUSES: readonly ComplaintStatus[] = [
+  "SUBMITTED", "ASSIGNED", "IN_PROGRESS", "AWAITING_INFORMATION", "RESOLUTION_PROPOSED", "RESOLVED", "REOPENED",
+];
+const PRIORITIES: readonly ComplaintItem["priority"][] = ["URGENT", "HIGH", "NORMAL", "LOW"];
+
+/** Runtime check: an unexpected value from the server falls back instead of crashing a lookup table. */
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return allowed.includes(value as T) ? (value as T) : fallback;
+}
+
+function mapAction(raw: Record<string, unknown>): ActionResult {
+  return {
+    referenceId: String(raw.referenceId ?? ""),
+    status: oneOf(raw.status, STATUSES, "SUBMITTED"),
+    rating: raw.rating == null ? undefined : Number(raw.rating),
+  };
 }
 
 function mapComplaint(raw: Record<string, unknown>): ComplaintItem {
@@ -88,9 +141,8 @@ function mapComplaint(raw: Record<string, unknown>): ComplaintItem {
     zone: String(raw.zone ?? ""),
     ward: String(raw.ward ?? ""),
     description: String(raw.description ?? ""),
-    status: String(raw.status ?? "SUBMITTED") as ComplaintStatus,
-    priority: (String(raw.priority ?? "NORMAL") as ComplaintItem["priority"]),
-    assignedOfficer: String(raw.assignedOfficer ?? "Assigned Officer"),
+    status: oneOf(raw.status, STATUSES, "SUBMITTED"),
+    priority: oneOf(raw.priority, PRIORITIES, "NORMAL"),
     submittedAt: String(raw.created_at ?? raw.submittedAt ?? ""),
     slaDueAt: String(raw.sla_due_at ?? raw.slaDueAt ?? ""),
     escalationLevel: Number(raw.escalation_level ?? raw.escalationLevel ?? 0) as 0 | 1 | 2,
@@ -108,12 +160,18 @@ function mapComplaint(raw: Record<string, unknown>): ComplaintItem {
 // 1. Auth Endpoints
 export async function registerCitizen(payload: RegisterRequest): Promise<AuthResponse> {
   if (USE_MOCK) {
-    return { userId: "u_mock_101", name: payload.name, role: "CITIZEN", verificationRequired: true };
+    return { userId: "u_mock_101", name: payload.name, role: "CITIZEN" };
   }
   return request<AuthResponse>("/api/v1/auth/register", {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+/** forgot-password, reset-password and verify-email: small POSTs that return {ok:true}. */
+export async function authAction(action: "forgot-password" | "reset-password" | "verify-email", body: Record<string, string>): Promise<void> {
+  if (USE_MOCK) return;
+  await request<{ ok: boolean }>(`/api/v1/auth/${action}`, { method: "POST", body: JSON.stringify(body) }, { redirectOn401: false });
 }
 
 export async function loginWithEmail(payload: LoginRequest): Promise<AuthResponse> {
@@ -123,16 +181,6 @@ export async function loginWithEmail(payload: LoginRequest): Promise<AuthRespons
   return request<AuthResponse>("/api/v1/auth/login", {
     method: "POST",
     body: JSON.stringify(payload),
-  });
-}
-
-export async function sendPhoneOtp(phone: string): Promise<{ sent: boolean }> {
-  if (USE_MOCK) {
-    return { sent: phone.trim().length >= 10 };
-  }
-  return request<{ sent: boolean }>("/api/v1/auth/otp/send", {
-    method: "POST",
-    body: JSON.stringify({ phone }),
   });
 }
 
@@ -191,11 +239,8 @@ export async function getMyComplaints(): Promise<ComplaintItem[]> {
 export async function acceptResolution(
   referenceId: string,
   payload: AcceptResolutionRequest
-): Promise<ComplaintItem> {
-  if (USE_MOCK) {
-    const found = MOCK_COMPLAINTS.find((c) => c.referenceId === referenceId) ?? MOCK_COMPLAINTS[0];
-    return { ...found, status: "RESOLVED", rating: payload.rating };
-  }
+): Promise<ActionResult> {
+  if (USE_MOCK) return { referenceId, status: "RESOLVED", rating: payload.rating };
   const data = await request<Record<string, unknown>>(
     `/api/v1/complaints/${encodeURIComponent(referenceId)}/accept`,
     {
@@ -203,14 +248,11 @@ export async function acceptResolution(
       body: JSON.stringify(payload),
     }
   );
-  return mapComplaint(data);
+  return mapAction(data);
 }
 
-export async function reopenComplaint(referenceId: string, reason: string): Promise<ComplaintItem> {
-  if (USE_MOCK) {
-    const found = MOCK_COMPLAINTS.find((c) => c.referenceId === referenceId) ?? MOCK_COMPLAINTS[0];
-    return { ...found, status: "REOPENED" };
-  }
+export async function reopenComplaint(referenceId: string, reason: string): Promise<ActionResult> {
+  if (USE_MOCK) return { referenceId, status: "REOPENED" };
   const data = await request<Record<string, unknown>>(
     `/api/v1/complaints/${encodeURIComponent(referenceId)}/reopen`,
     {
@@ -218,7 +260,7 @@ export async function reopenComplaint(referenceId: string, reason: string): Prom
       body: JSON.stringify({ reason }),
     }
   );
-  return mapComplaint(data);
+  return mapAction(data);
 }
 
 // 4. Staff Endpoints
@@ -231,11 +273,8 @@ export async function getStaffQueue(): Promise<ComplaintItem[]> {
 export async function updateComplaintStatus(
   referenceId: string,
   payload: UpdateStatusRequest
-): Promise<ComplaintItem> {
-  if (USE_MOCK) {
-    const found = MOCK_COMPLAINTS.find((c) => c.referenceId === referenceId) ?? MOCK_COMPLAINTS[0];
-    return { ...found, status: payload.status };
-  }
+): Promise<ActionResult> {
+  if (USE_MOCK) return { referenceId, status: payload.status };
   const data = await request<Record<string, unknown>>(
     `/api/v1/staff/complaints/${encodeURIComponent(referenceId)}/status`,
     {
@@ -243,7 +282,7 @@ export async function updateComplaintStatus(
       body: JSON.stringify(payload),
     }
   );
-  return mapComplaint(data);
+  return mapAction(data);
 }
 
 // 5. Analytics & Assistive ML Endpoints
@@ -269,8 +308,9 @@ export async function predictDepartment(text: string): Promise<MlSuggestionRespo
   if (USE_MOCK) {
     return { department: "Electrical", confidence: 0.89 };
   }
-  return request<MlSuggestionResponse>("/api/v1/complaints/suggest-department", {
-    method: "POST",
-    body: JSON.stringify({ text }),
-  });
+  return request<MlSuggestionResponse>(
+    "/api/v1/complaints/suggest-department",
+    { method: "POST", body: JSON.stringify({ text }) },
+    { redirectOn401: false } // optional hint: never kick a logged-out user off the form
+  );
 }

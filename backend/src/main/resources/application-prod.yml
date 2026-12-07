@@ -1,5 +1,6 @@
 server:
   port: ${PORT:8080}
+  forward-headers-strategy: native # behind the host's proxy: real client IP for rate limiting
   error:
     include-stacktrace: never
     include-message: never
@@ -15,6 +16,7 @@ spring:
     url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME}?sslmode=require
     username: ${DB_USER}
     password: ${DB_PASSWORD}
-
-lokvanta:
-  seed-demo: false
+  flyway:
+    # Migrations run as the schema owner; the app itself should run as the limited lokvanta_app role (docs/OPERATIONS.md).
+    user: ${FLYWAY_USER:${DB_USER}}
+    password: ${FLYWAY_PASSWORD:${DB_PASSWORD}}

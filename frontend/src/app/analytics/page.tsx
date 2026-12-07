@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Download } from "lucide-react";
 import { getAnalyticsSummary, ApiClientError } from "@/lib/api";
 import type { AnalyticsSummary } from "@/lib/types";
-import { BBMP_CATEGORIES } from "@/lib/mock-data";
+import { BBMP_CATEGORIES } from "@/lib/reference";
 import { LoadingSkeleton, ErrorAlert } from "@/components/state-views";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
@@ -14,22 +14,22 @@ export default function AnalyticsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await getAnalyticsSummary();
-      setSummary(data);
-    } catch (err) {
-      setError(err instanceof ApiClientError ? err.message : "Failed to load analytics.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const load = useCallback(() =>
+    getAnalyticsSummary()
+      .then((data) => { setSummary(data); setError(null); })
+      .catch((err) => setError(err instanceof ApiClientError ? err.message : "Failed to load analytics."))
+      .finally(() => setLoading(false)),
+  []);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  function retry() {
+    setLoading(true);
+    setError(null);
+    void load();
+  }
 
   const slaRate =
     summary && summary.resolvedComplaints > 0
@@ -42,19 +42,19 @@ export default function AnalyticsPage() {
         <div>
           <h1 className="text-2xl font-bold text-[#0F4C4C]">Bengaluru Complaints &amp; Admin Analytics</h1>
           <p className="text-xs text-[#4B5563] mt-1">
-            Live PostgreSQL KPIs · Connected to REST API (<span className="font-mono-code">/api/v1/public/analytics/summary</span>)
+            Live figures from the complaints database
           </p>
         </div>
         <a
           href={`${API_BASE_URL}/api/v1/public/analytics/export.csv`}
           className="px-4 py-2.5 text-sm font-semibold text-white bg-[#0F4C4C] rounded min-h-[44px] inline-flex items-center gap-2 self-start"
         >
-          <Download className="w-4 h-4" /> Export CSV
+          <Download aria-hidden="true" className="w-4 h-4" /> Export CSV
         </a>
       </div>
 
       {loading && <LoadingSkeleton rows={2} />}
-      {!loading && error && <ErrorAlert message={error} onRetry={() => void load()} />}
+      {!loading && error && <ErrorAlert message={error} onRetry={retry} />}
 
       {!loading && !error && summary && (
         <>
@@ -83,11 +83,12 @@ export default function AnalyticsPage() {
                 <h2 className="text-sm font-bold text-[#111827]">Live Complaints by Department</h2>
               </div>
               <table className="w-full text-left text-sm">
+                <caption className="sr-only">Complaints by department</caption>
                 <thead className="border-b border-[#E5E7EB] text-xs text-[#4B5563]">
                   <tr>
-                    <th className="py-2.5 px-4">Department</th>
-                    <th className="py-2.5 px-4 text-right">Total</th>
-                    <th className="py-2.5 px-4 text-right">Closed</th>
+                    <th scope="col" className="py-2.5 px-4">Department</th>
+                    <th scope="col" className="py-2.5 px-4 text-right">Total</th>
+                    <th scope="col" className="py-2.5 px-4 text-right">Closed</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB]">
@@ -107,11 +108,12 @@ export default function AnalyticsPage() {
                 <h2 className="text-sm font-bold text-[#111827]">Department SLA Targets (BBMP Categories)</h2>
               </div>
               <table className="w-full text-left text-sm">
+                <caption className="sr-only">SLA target by category</caption>
                 <thead className="border-b border-[#E5E7EB] text-xs text-[#4B5563]">
                   <tr>
-                    <th className="py-2.5 px-4">Category</th>
-                    <th className="py-2.5 px-4">Department</th>
-                    <th className="py-2.5 px-4 text-right">SLA</th>
+                    <th scope="col" className="py-2.5 px-4">Category</th>
+                    <th scope="col" className="py-2.5 px-4">Department</th>
+                    <th scope="col" className="py-2.5 px-4 text-right">SLA</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E5E7EB]">

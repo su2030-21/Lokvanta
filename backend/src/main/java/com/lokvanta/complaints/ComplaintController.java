@@ -19,9 +19,19 @@ public class ComplaintController {
     private final ComplaintService service;
     private final SseHub sseHub;
 
-    public ComplaintController(ComplaintService service, SseHub sseHub) {
+    private final MlClient ml;
+
+    public ComplaintController(ComplaintService service, SseHub sseHub, MlClient ml) {
         this.service = service;
         this.sseHub = sseHub;
+        this.ml = ml;
+    }
+
+    public record SuggestBody(@NotBlank @Size(min = 3, max = 2000) String text) {}
+
+    @PostMapping("/api/v1/complaints/suggest-department")
+    public Map<String, Object> suggest(@Valid @RequestBody SuggestBody body) {
+        return ml.suggest(body.text());
     }
 
     public record SubmitBody(
@@ -32,9 +42,10 @@ public class ComplaintController {
         @NotBlank @Size(min = 10, max = 4000) String description
     ) {}
 
-    public record StatusBody(@NotBlank String status, String remarks) {}
+    /** remarks = internal note (staff only); publicNote = text the citizen sees on the public timeline. */
+    public record StatusBody(@NotBlank String status, @Size(max = 1000) String remarks, @Size(max = 500) String publicNote) {}
     public record AcceptBody(int rating) {}
-    public record ReopenBody(String reason) {}
+    public record ReopenBody(@Size(max = 1000) String reason) {}
 
     @GetMapping("/api/v1/public/track/{referenceId}")
     public Map<String, Object> track(@PathVariable String referenceId) {
@@ -56,8 +67,12 @@ public class ComplaintController {
     }
 
     @GetMapping("/api/v1/complaints/mine")
-    public List<Map<String, Object>> mine(@AuthenticationPrincipal LokvantaPrincipal me) {
-        return service.listMine(me.id());
+    public List<Map<String, Object>> mine(
+        @AuthenticationPrincipal LokvantaPrincipal me,
+        @RequestParam(required = false) Long before,
+        @RequestParam(defaultValue = "100") int limit
+    ) {
+        return service.listMine(me.id(), before, limit);
     }
 
     @PostMapping("/api/v1/complaints/{referenceId}/accept")
@@ -73,14 +88,17 @@ public class ComplaintController {
     public Map<String, Object> reopen(
         @AuthenticationPrincipal LokvantaPrincipal me,
         @PathVariable String referenceId,
-        @RequestBody ReopenBody body
+        @Valid @RequestBody ReopenBody body
     ) {
         return service.citizenReopen(me.id(), referenceId, body.reason());
     }
 
     @GetMapping("/api/v1/staff/complaints")
-    public List<Map<String, Object>> staffQueue(@AuthenticationPrincipal LokvantaPrincipal me) {
-        return service.listStaffQueue(me);
+    public List<Map<String, Object>> staffQueue(
+        @AuthenticationPrincipal LokvantaPrincipal me,
+        @RequestParam(defaultValue = "100") int limit
+    ) {
+        return service.listStaffQueue(me, limit);
     }
 
     @PatchMapping("/api/v1/staff/complaints/{referenceId}/status")
@@ -89,11 +107,11 @@ public class ComplaintController {
         @PathVariable String referenceId,
         @Valid @RequestBody StatusBody body
     ) {
-        return service.staffUpdateStatus(me, referenceId, body.status(), body.remarks());
+        return service.staffUpdateStatus(me, referenceId, body.status(), body.remarks(), body.publicNote());
     }
 
     @GetMapping(value = "/api/v1/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
-    public SseEmitter events() {
-        return sseHub.subscribe();
+    public SseEmitter events(@AuthenticationPrincipal LokvantaPrincipal me) {
+        return sseHub.subscribe(me);
     }
 }

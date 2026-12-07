@@ -25,42 +25,12 @@ export interface Complaint {
   description: string;
   status: ComplaintStatus;
   priority: "URGENT" | "HIGH" | "NORMAL" | "LOW";
-  assignedOfficer: string;
   submittedAt: string;
   slaDueAt: string;
   escalationLevel: 0 | 1 | 2;
   rating?: number;
   timeline: TimelineEvent[];
 }
-
-export const BBMP_CATEGORIES = [
-  { id: "electrical", name: "Electrical", dept: "Streetlights & Electrical Dept", slaHours: 72 },
-  { id: "swm", name: "Solid Waste (Garbage) Related", dept: "Solid Waste Management (SWM)", slaHours: 48 },
-  { id: "roads", name: "Road Maintenance (Engg)", dept: "Roads & Infrastructure", slaHours: 72 },
-  { id: "forest", name: "Forest & Fallen Trees", dept: "Urban Forestry", slaHours: 24 },
-  { id: "veterinary", name: "Veterinary & Animal Control", dept: "Animal Husbandry & Vet", slaHours: 120 },
-  { id: "health", name: "Health Dept & Sanitation", dept: "Public Health", slaHours: 72 },
-  { id: "khata", name: "E-Khata / Khata Services", dept: "Revenue & Khata", slaHours: 240 },
-  { id: "swd", name: "Storm Water Drain (SWD)", dept: "Storm Water Drains", slaHours: 48 },
-];
-
-export const BBMP_ZONES = [
-  "East",
-  "South",
-  "Mahadevapura",
-  "Bommanahalli",
-  "RRNagar",
-  "West",
-  "Yelahanka",
-  "Dasarahalli",
-];
-
-export const SLA_TABLE = [
-  { priority: "URGENT", examples: "Live electric wire, fallen tree blocking road, flooding", sla: "24 business hrs" },
-  { priority: "HIGH", examples: "Waterlogged pothole, streetlight outage on main road", sla: "72 business hrs" },
-  { priority: "NORMAL", examples: "Missed garbage pickup, blocked side drain", sla: "120 business hrs" },
-  { priority: "LOW", examples: "E-Khata correction, routine park maintenance", sla: "240 business hrs" },
-];
 
 export const MOCK_COMPLAINTS: Complaint[] = [
   {
@@ -73,7 +43,6 @@ export const MOCK_COMPLAINTS: Complaint[] = [
     description: "Large pothole on MG Road eastbound lane causing two-wheeler skids during evening traffic.",
     status: "IN_PROGRESS",
     priority: "HIGH",
-    assignedOfficer: "Rajesh Kulkarni (Junior Engineer)",
     submittedAt: "2026-11-28 09:15 IST",
     slaDueAt: "2026-12-01 17:30 IST",
     escalationLevel: 0,
@@ -93,7 +62,6 @@ export const MOCK_COMPLAINTS: Complaint[] = [
     description: "LED poles 14 through 17 have been off since Tuesday night near the bus stop.",
     status: "RESOLUTION_PROPOSED",
     priority: "HIGH",
-    assignedOfficer: "Kavitha Rao (Assistant Engineer)",
     submittedAt: "2026-11-26 19:40 IST",
     slaDueAt: "2026-11-29 19:40 IST",
     escalationLevel: 0,
@@ -113,7 +81,6 @@ export const MOCK_COMPLAINTS: Complaint[] = [
     description: "Waste collection van has skipped the lane for 3 days.",
     status: "AWAITING_INFORMATION",
     priority: "NORMAL",
-    assignedOfficer: "Suresh Babu (Health Inspector)",
     submittedAt: "2026-11-27 08:30 IST",
     slaDueAt: "2026-12-02 08:30 IST",
     escalationLevel: 1,

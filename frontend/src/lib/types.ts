@@ -19,7 +19,8 @@ export interface AuthResponse {
   userId: string;
   name: string;
   role: UserRole;
-  verificationRequired?: boolean;
+  /** Temporary credentials (bootstrap/admin-created/reset): the user must set a new password. */
+  mustChangePassword?: boolean;
 }
 
 export interface SubmitComplaintRequest {
@@ -32,7 +33,10 @@ export interface SubmitComplaintRequest {
 
 export interface UpdateStatusRequest {
   status: ComplaintStatus;
+  /** Private note, never shown to the citizen. */
   remarks?: string;
+  /** Message the citizen sees on the public timeline. */
+  publicNote?: string;
 }
 
 export interface AcceptResolutionRequest {
@@ -52,6 +56,15 @@ export interface AnalyticsSummary {
 export interface MlSuggestionResponse {
   department: string;
   confidence: number;
+  /** Lokvanta category code; null when the model is unsure or the ML service is down. */
+  categoryCode?: string | null;
 }
 
 export type ComplaintItem = Complaint;
+
+/** What accept / reopen / status-change return: just the new state, not a full complaint. */
+export interface ActionResult {
+  referenceId: string;
+  status: ComplaintStatus;
+  rating?: number;
+}

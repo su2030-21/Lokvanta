@@ -33,3 +33,7 @@ data/raw/*.parquet
 Thumbs.db
 .idea/
 .vscode/
+
+# Raw datasets: regenerate with ml/collect_datasets.py. Only the scrubbed BBMP sample is tracked.
+data/raw/*
+!data/raw/bbmp_grievances_sample.csv

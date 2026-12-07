@@ -49,7 +49,7 @@ export function EmptyState({
 }) {
   return (
     <div className="bg-white border border-[#E5E7EB] p-8 rounded text-center">
-      <Inbox className="w-8 h-8 text-[#4B5563] mx-auto mb-3" />
+      <Inbox aria-hidden="true" className="w-8 h-8 text-[#4B5563] mx-auto mb-3" />
       <h3 className="text-base font-semibold text-[#111827]">{title}</h3>
       <p className="text-sm text-[#4B5563] mt-1 max-w-md mx-auto">{description}</p>
       {actionLabel && actionHref && (
@@ -67,14 +67,16 @@ export function EmptyState({
 export function ErrorAlert({
   message,
   onRetry,
+  id,
 }: {
   message: string;
   onRetry?: () => void;
+  id?: string;
 }) {
   return (
-    <div role="alert" className="bg-rose-50 border border-rose-300 p-4 rounded flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div id={id} role="alert" aria-live="assertive" className="bg-rose-50 border border-rose-300 p-4 rounded flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div className="flex items-start gap-2.5 text-sm text-rose-900">
-        <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-rose-700" />
+        <AlertTriangle aria-hidden="true" className="w-5 h-5 shrink-0 mt-0.5 text-rose-700" />
         <span>{message}</span>
       </div>
       {onRetry && (

@@ -12,7 +12,12 @@ import java.util.Map;
 @RestController
 @RequestMapping("/api/v1/public/analytics")
 public class AnalyticsController {
+    private static final long CACHE_MS = 30_000;
+
     private final JdbcClient jdbc;
+    // shortcut: per-instance 30s cache stops this public endpoint from hammering the DB; use a shared cache when scaling out.
+    private volatile Map<String, Object> cached;
+    private volatile long cachedAt;
 
     public AnalyticsController(JdbcClient jdbc) {
         this.jdbc = jdbc;
@@ -20,11 +25,17 @@ public class AnalyticsController {
 
     @GetMapping("/summary")
     public Map<String, Object> summary() {
-        var total = jdbc.sql("SELECT COUNT(*) FROM complaints").query(Long.class).single();
-        var resolved = jdbc.sql("SELECT COUNT(*) FROM complaints WHERE resolved_at IS NOT NULL").query(Long.class).single();
-        var withinSla = jdbc.sql("SELECT COUNT(*) FROM complaints WHERE resolved_at IS NOT NULL AND resolved_at <= sla_due_at").query(Long.class).single();
-        var escalated = jdbc.sql("SELECT COUNT(*) FROM complaints WHERE escalation_level >= 1").query(Long.class).single();
-        var avgRating = jdbc.sql("SELECT COALESCE(ROUND(AVG(rating), 2), 0) FROM complaints WHERE rating IS NOT NULL").query(Double.class).single();
+        var hit = cached;
+        if (hit != null && System.currentTimeMillis() - cachedAt < CACHE_MS) return hit;
+
+        var t = jdbc.sql("""
+            SELECT COUNT(*) AS total,
+                   COUNT(*) FILTER (WHERE resolved_at IS NOT NULL) AS resolved,
+                   COUNT(*) FILTER (WHERE resolved_at IS NOT NULL AND resolved_at <= sla_due_at) AS within_sla,
+                   COUNT(*) FILTER (WHERE escalation_level >= 1) AS escalated,
+                   COALESCE(ROUND(AVG(rating), 2), 0) AS avg_rating
+            FROM complaints
+            """).query().singleRow();
 
         var byDept = jdbc.sql("""
             SELECT d.name AS department, COUNT(c.id) AS total,
@@ -33,14 +44,17 @@ public class AnalyticsController {
             GROUP BY d.name ORDER BY total DESC
             """).query().listOfRows();
 
-        return Map.of(
-            "totalComplaints", total == null ? 0 : total,
-            "resolvedComplaints", resolved == null ? 0 : resolved,
-            "withinSlaCount", withinSla == null ? 0 : withinSla,
-            "escalatedCount", escalated == null ? 0 : escalated,
-            "avgSatisfaction", avgRating == null ? 0.0 : avgRating,
-            "byDepartment", byDept
+        var result = Map.<String, Object>of(
+            "totalComplaints", t.get("total"),
+            "resolvedComplaints", t.get("resolved"),
+            "withinSlaCount", t.get("within_sla"),
+            "escalatedCount", t.get("escalated"),
+            "avgSatisfaction", ((Number) t.get("avg_rating")).doubleValue(),
+            "byDepartment", byDept.stream().map(Map::copyOf).toList()
         );
+        cached = result;
+        cachedAt = System.currentTimeMillis();
+        return result;
     }
 
     @GetMapping(value = "/export.csv", produces = "text/csv")
