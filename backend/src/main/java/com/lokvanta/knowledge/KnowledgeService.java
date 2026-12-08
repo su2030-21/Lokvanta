@@ -125,7 +125,7 @@ public class KnowledgeService implements ApplicationRunner {
             SELECT p.new_content, i.id AS item_id FROM knowledge_pending p
             JOIN knowledge_sources s ON s.id = p.source_id
             JOIN knowledge_items i ON i.group_key = s.group_key AND i.language = s.language
-            WHERE p.id = :id AND p.status = 'PENDING' FOR UPDATE OF p
+            WHERE p.id = :id AND p.status = 'PENDING' FOR UPDATE OF p, i
             """).param("id", pendingId).query().listOfRows().stream().findFirst()
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No pending change with that id"));
         long itemId = ((Number) row.get("item_id")).longValue();
@@ -151,6 +151,8 @@ public class KnowledgeService implements ApplicationRunner {
     /** Restores the newest saved version of an item (the current text is saved first, so rollback can itself be undone). */
     @Transactional
     public Map<String, Object> rollback(long adminId, long itemId) {
+        jdbc.sql("SELECT id FROM knowledge_items WHERE id = :i FOR UPDATE").param("i", itemId).query(Long.class).optional()
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No such knowledge item"));
         var prev = jdbc.sql("SELECT id, title, content, review_status FROM knowledge_item_versions WHERE item_id = :i ORDER BY version DESC LIMIT 1")
             .param("i", itemId).query().listOfRows().stream().findFirst()
             .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No earlier version to restore"));
