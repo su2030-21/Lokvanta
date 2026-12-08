@@ -46,6 +46,11 @@ async function getCsrfToken(force = false): Promise<string> {
   return csrfToken;
 }
 
+/** Wakes a sleeping backend and fetches the CSRF token ahead of time so sign-in does not wait for it. Errors are ignored. */
+export function warmUpApi(): void {
+  if (API_BASE_URL) getCsrfToken().catch(() => undefined);
+}
+
 interface RequestOptions {
   /** Redirect to /login on 401. Turn off for optional background calls (e.g. ML suggestion). Default true. */
   redirectOn401?: boolean;

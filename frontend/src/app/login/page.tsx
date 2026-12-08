@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { loginWithEmail, registerCitizen, ApiClientError } from "@/lib/api";
+import { loginWithEmail, registerCitizen, warmUpApi, ApiClientError } from "@/lib/api";
 import { ErrorAlert } from "@/components/state-views";
 
 const MIN_REGISTER_PASSWORD = 12;
@@ -17,6 +17,10 @@ export default function LoginPage() {
   const [consent, setConsent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    warmUpApi();
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -166,7 +170,7 @@ export default function LoginPage() {
           disabled={loading}
           className="w-full py-3 text-sm font-semibold text-white bg-[#B5502B] hover:bg-[#9E4322] rounded min-h-[44px] disabled:opacity-60"
         >
-          {loading ? "Submitting..." : mode === "register" ? "Create Citizen Account" : "Sign in"}
+          {loading ? "Please wait (the server may be waking up)..." : mode === "register" ? "Create Citizen Account" : "Sign in"}
         </button>
         {mode === "login" && (
           <p className="text-center text-sm">
