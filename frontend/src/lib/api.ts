@@ -314,3 +314,26 @@ export async function predictDepartment(text: string): Promise<MlSuggestionRespo
     { redirectOn401: false } // optional hint: never kick a logged-out user off the form
   );
 }
+
+export interface ChatSource {
+  id: number;
+  title: string;
+  url: string | null;
+  language: "en" | "kn";
+  reviewStatus: string;
+  lastVerified: string | null;
+}
+export interface ChatReply {
+  reply: string;
+  language: "en" | "kn";
+  grounded: boolean;
+  sources: ChatSource[];
+}
+
+export async function sendChatMessage(message: string, language: "en" | "kn" | "auto"): Promise<ChatReply> {
+  return request<ChatReply>(
+    "/api/v1/chat/messages",
+    { method: "POST", body: JSON.stringify({ message, language }) },
+    { redirectOn401: false }
+  );
+}

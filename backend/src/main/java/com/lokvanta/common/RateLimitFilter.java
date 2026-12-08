@@ -84,6 +84,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (path.equals("/api/v1/complaints/suggest-department")) {
             return 20;
         }
+        if (path.equals("/api/v1/chat/messages") || path.equals("/api/v1/knowledge/search")) {
+            return 30;
+        }
         return 0;
     }
 
@@ -92,6 +95,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (path.endsWith("/export.csv")) return "export";
         if (path.startsWith("/api/v1/auth")) return "auth";
         if (path.startsWith("/api/v1/public/track")) return "track";
+        if (path.equals("/api/v1/chat/messages") || path.equals("/api/v1/knowledge/search")) return "chat";
         return "submit";
     }
 }

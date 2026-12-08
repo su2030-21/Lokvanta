@@ -10,6 +10,7 @@ import com.lokvanta.auth.AuthController;
 import com.lokvanta.common.LokvantaPrincipal;
 import com.lokvanta.complaints.ComplaintService;
 import com.lokvanta.escalations.SweeperService;
+import com.lokvanta.knowledge.ChatService;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -45,6 +46,7 @@ class ComplaintFlowTest {
     @Autowired ComplaintService complaints;
     @Autowired SweeperService sweeper;
     @Autowired AuthController auth;
+    @Autowired ChatService chat;
 
     private LokvantaPrincipal user(String role, String deptCode) {
         String email = role.toLowerCase() + "-" + UUID.randomUUID() + "@test.local";
@@ -187,5 +189,46 @@ class ComplaintFlowTest {
         String token = body.substring(body.indexOf("token=") + 6);
         auth.resetPassword(new AuthController.ResetReq(token, "another-long-password"));
         assertStatus(HttpStatus.BAD_REQUEST, () -> auth.resetPassword(new AuthController.ResetReq(token, "yet-another-long-password")));
+    }
+
+    @Test
+    void chatAnswersWithCitationsInBothLanguagesAndFallsBackWhenUnsure() {
+        var en = chat.reply("How do I file a complaint?", "en", null);
+        assertEquals(true, en.get("grounded"));
+        assertTrue(!((List<?>) en.get("sources")).isEmpty());
+        var kn = chat.reply("ದೂರು ಸಲ್ಲಿಸುವುದು ಹೇಗೆ", "auto", null);
+        assertEquals("kn", kn.get("language"));
+        var none = chat.reply("zzqx wibble flurb", "en", null);
+        assertEquals(false, none.get("grounded"));
+    }
+
+    @Test
+    void chatNeverRevealsAnotherUsersComplaintAndAnonymousGetsNoStatus() {
+        var owner = user("CITIZEN", null);
+        user("OFFICER", "ELC");
+        String ref = submit(owner, "electrical", null, "Streetlight is out");
+        String asked = "status of my complaint " + ref;
+        var other = chat.reply(asked, "en", user("CITIZEN", null));
+        assertTrue(!String.valueOf(other).contains("SUBMITTED"));
+        assertTrue(!String.valueOf(chat.reply(asked, "en", null)).contains("SUBMITTED"));
+        assertTrue(String.valueOf(chat.reply(asked, "en", owner)).contains("SUBMITTED"));
+    }
+
+    @Test
+    void ownerEditsUntilWorkStartsOthersGetNotFoundAndEveryEditIsAudited() {
+        var owner = user("CITIZEN", null);
+        user("OFFICER", "ELC");
+        String ref = submit(owner, "electrical", null, "Streetlight is out");
+        var stranger = user("CITIZEN", null);
+
+        assertStatus(HttpStatus.NOT_FOUND, () -> complaints.detail(ref, stranger));
+        assertStatus(HttpStatus.NOT_FOUND, () -> complaints.updateOwn(stranger.id(), ref, "hijack", null, null, null));
+        complaints.updateOwn(owner.id(), ref, "Streetlight is out near the park", null, null, null);
+        assertEquals("Streetlight is out near the park", complaints.detail(ref, owner).get("title"));
+
+        complaints.staffUpdateStatus(officerOf(ref), ref, "IN_PROGRESS", null, null);
+        assertStatus(HttpStatus.CONFLICT, () -> complaints.updateOwn(owner.id(), ref, "too late", null, null, null));
+        assertEquals(1, jdbc.sql("SELECT COUNT(*) FROM audit_logs WHERE entity_id = :r AND action = 'COMPLAINT_EDITED'")
+            .param("r", ref).query(Integer.class).single());
     }
 }

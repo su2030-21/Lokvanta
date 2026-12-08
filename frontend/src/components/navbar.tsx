@@ -7,6 +7,7 @@ import { Menu, X, ShieldCheck } from "lucide-react";
 
 const NAV_LINKS = [
   { href: "/track", label: "Track" },
+  { href: "/chat", label: "Ask / ಕೇಳಿ" },
   { href: "/citizen", label: "Citizen" },
   { href: "/staff", label: "Staff" },
   { href: "/analytics", label: "Analytics" },

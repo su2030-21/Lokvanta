@@ -51,6 +51,8 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/public/**", "/api/open311/v2/**").permitAll()
                 .requestMatchers("/api/v1/auth/**").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/v1/chat/messages").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/knowledge/search").permitAll()
                 .requestMatchers("/api/v1/staff/**").hasAnyRole("OFFICER", "SUPERVISOR", "ADMIN")
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .anyRequest().authenticated()

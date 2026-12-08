@@ -18,6 +18,7 @@ import java.time.Year;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 @Service
@@ -370,6 +371,83 @@ public class ComplaintService {
         audit.log(citizenId, "COMPLAINT_REOPENED", "COMPLAINT", refId, Map.of());
         sseHub.publish(refId, "REOPENED");
         return Map.of("referenceId", refId, "status", "REOPENED");
+    }
+
+    /** Latest saved status of one of THIS user's complaints (the newest one when `ref` is null). Read-only; used by the chatbot. */
+    public Optional<Map<String, Object>> statusSummary(String ref, Long citizenId) {
+        return jdbc.sql("""
+            SELECT reference_id, status, to_char(updated_at AT TIME ZONE 'Asia/Kolkata', 'DD Mon YYYY HH24:MI') || ' IST' AS updated
+            FROM complaints WHERE citizen_id = :cid AND (CAST(:ref AS TEXT) IS NULL OR reference_id = upper(CAST(:ref AS TEXT)))
+            ORDER BY id DESC LIMIT 1
+            """)
+            .param("cid", citizenId).param("ref", ref).query().listOfRows().stream().findFirst();
+    }
+
+    /**
+     * One complaint with its history, for its owner or for staff who may work on it. Everyone else gets 404 (not 403), so
+     * a reference ID cannot be probed. Citizens see only public events; staff also see internal notes.
+     */
+    public Map<String, Object> detail(String ref, LokvantaPrincipal me) {
+        var row = jdbc.sql("""
+            SELECT c.id, c.reference_id, c.title, c.description, c.zone, c.ward, c.status, c.priority, c.sla_due_at, c.escalation_level,
+                   c.rating, c.created_at, c.updated_at, c.citizen_id, c.officer_id, c.department_id, d.name AS department
+            FROM complaints c JOIN departments d ON d.id = c.department_id WHERE c.reference_id = upper(:ref)
+            """).param("ref", ref.trim()).query().listOfRows().stream().findFirst()
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Complaint not found"));
+        boolean staff = switch (me.role()) {
+            case "ADMIN" -> true;
+            case "SUPERVISOR" -> me.departmentId() != null && me.departmentId().equals(row.get("department_id"));
+            case "OFFICER" -> me.id().equals(row.get("officer_id"));
+            default -> false;
+        };
+        boolean owner = me.id().equals(row.get("citizen_id"));
+        if (!owner && !staff) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Complaint not found");
+        var history = jdbc.sql("""
+            SELECT id, action, note, actor_label, is_public, created_at FROM complaint_events
+            WHERE complaint_id = :id AND (:staff OR is_public) ORDER BY id
+            """).param("id", row.get("id")).param("staff", staff).query().listOfRows();
+        var out = new java.util.LinkedHashMap<String, Object>(row);
+        out.remove("id"); out.remove("citizen_id"); out.remove("officer_id"); out.remove("department_id");
+        out.put("history", history);
+        return out;
+    }
+
+    private static final Set<String> EDITABLE_STATUSES = Set.of("SUBMITTED", "ASSIGNED");
+
+    /**
+     * The owner may correct title, description, zone and ward until work starts (status SUBMITTED or ASSIGNED). The UPDATE
+     * is guarded by owner and status, so an officer starting work at the same moment wins and the edit gets a 409.
+     */
+    @Transactional
+    public Map<String, Object> updateOwn(Long citizenId, String ref, String title, String description, String zone, String ward) {
+        var row = jdbc.sql("SELECT id, citizen_id, status FROM complaints WHERE reference_id = upper(:ref) FOR UPDATE")
+            .param("ref", ref.trim()).query().listOfRows().stream().findFirst()
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Complaint not found"));
+        if (!citizenId.equals(((Number) row.get("citizen_id")).longValue())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Complaint not found");
+        }
+        if (!EDITABLE_STATUSES.contains((String) row.get("status"))) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This complaint can no longer be edited because work has started");
+        }
+        int changed = jdbc.sql("""
+            UPDATE complaints SET title = COALESCE(:t, title), description = COALESCE(:d, description),
+                   zone = COALESCE(:z, zone), ward = COALESCE(:w, ward)
+            WHERE id = :id AND citizen_id = :cid AND status IN ('SUBMITTED', 'ASSIGNED')
+            """)
+            .param("t", title).param("d", description).param("z", zone).param("w", ward)
+            .param("id", row.get("id")).param("cid", citizenId).update();
+        if (changed == 0) throw new ResponseStatusException(HttpStatus.CONFLICT, "Complaint was changed by someone else; reload and try again");
+        long cid = ((Number) row.get("id")).longValue();
+        addEvent(cid, citizenId, "Citizen", "EDITED", "Complaint details were edited by the citizen.", true);
+        // Field names only: the text itself may hold personal details.
+        var fields = new java.util.ArrayList<String>();
+        if (title != null) fields.add("title");
+        if (description != null) fields.add("description");
+        if (zone != null) fields.add("zone");
+        if (ward != null) fields.add("ward");
+        audit.log(citizenId, "COMPLAINT_EDITED", "COMPLAINT", ref.trim().toUpperCase(), Map.of("fields", fields));
+        sseHub.publish(ref.trim().toUpperCase(), "EDITED");
+        return Map.of("referenceId", ref.trim().toUpperCase(), "status", row.get("status"));
     }
 
     private Map<String, Object> findByIdForCitizen(Long complaintId, Long citizenId) {

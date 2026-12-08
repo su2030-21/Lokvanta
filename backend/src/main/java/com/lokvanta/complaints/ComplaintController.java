@@ -44,6 +44,13 @@ public class ComplaintController {
 
     /** remarks = internal note (staff only); publicNote = text the citizen sees on the public timeline. */
     public record StatusBody(@NotBlank String status, @Size(max = 1000) String remarks, @Size(max = 500) String publicNote) {}
+    public record EditBody(
+        @Size(min = 5, max = 200) String title,
+        @Size(min = 10, max = 4000) String description,
+        @Size(min = 1, max = 64) String zone,
+        @Size(min = 1, max = 120) String ward
+    ) {}
+
     public record AcceptBody(int rating) {}
     public record ReopenBody(@Size(max = 1000) String reason) {}
 
@@ -64,6 +71,37 @@ public class ComplaintController {
             idempotencyKey
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    /** Same as /mine, at the path the API documentation uses. */
+    @GetMapping("/api/v1/complaints")
+    public List<Map<String, Object>> list(
+        @AuthenticationPrincipal LokvantaPrincipal me,
+        @RequestParam(required = false) Long before,
+        @RequestParam(defaultValue = "100") int limit
+    ) {
+        return service.listMine(me.id(), before, limit);
+    }
+
+    /** `id` is the complaint reference ID (the public identifier). Owner or authorised staff only; everyone else gets 404. */
+    @GetMapping("/api/v1/complaints/{id}")
+    public Map<String, Object> detail(@AuthenticationPrincipal LokvantaPrincipal me, @PathVariable String id) {
+        return service.detail(id, me);
+    }
+
+    @PutMapping("/api/v1/complaints/{id}")
+    public Map<String, Object> edit(@AuthenticationPrincipal LokvantaPrincipal me, @PathVariable String id, @Valid @RequestBody EditBody body) {
+        if (body.title() == null && body.description() == null && body.zone() == null && body.ward() == null) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.BAD_REQUEST, "Nothing to update");
+        }
+        return service.updateOwn(me.id(), id, body.title(), body.description(), body.zone(), body.ward());
+    }
+
+    /** Policy: complaints are official records and are never deleted or withdrawn by API. Documented in docs/CHATBOT.md. */
+    @DeleteMapping("/api/v1/complaints/{id}")
+    public ResponseEntity<Map<String, String>> delete(@PathVariable String id) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+            "message", "Complaints are kept as official records and cannot be deleted or withdrawn. You can edit it until work starts, or contact the department."));
     }
 
     @GetMapping("/api/v1/complaints/mine")
@@ -108,6 +146,19 @@ public class ComplaintController {
         @Valid @RequestBody StatusBody body
     ) {
         return service.staffUpdateStatus(me, referenceId, body.status(), body.remarks(), body.publicNote());
+    }
+
+    /** Same transition as the PATCH route, at the documented path. Citizens get 403; the role is checked here because the path is not under /staff. */
+    @PostMapping("/api/v1/complaints/{id}/status")
+    public Map<String, Object> setStatus(
+        @AuthenticationPrincipal LokvantaPrincipal me,
+        @PathVariable String id,
+        @Valid @RequestBody StatusBody body
+    ) {
+        if (me == null || "CITIZEN".equals(me.role())) {
+            throw new org.springframework.web.server.ResponseStatusException(HttpStatus.FORBIDDEN, "Only authorised staff can change a complaint status");
+        }
+        return service.staffUpdateStatus(me, id, body.status(), body.remarks(), body.publicNote());
     }
 
     @GetMapping(value = "/api/v1/events", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

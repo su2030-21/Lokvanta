@@ -1,5 +1,7 @@
 # Operations: database roles, backups, retention
 
+See also [CHATBOT.md](CHATBOT.md) for the chatbot, knowledge review and complaint API notes.
+
 ## 1. Database roles (least privilege)
 
 Run migrations as the schema owner; run the app as a role that cannot rewrite or erase the audit log.
